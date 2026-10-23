@@ -81,6 +81,12 @@ export async function buildReport(): Promise<EodReport> {
     status: card.status ?? "—",
     estimatedHours: estimates[i] ?? null,
     trackedSeconds: task.secondsCumulative,
+    trackedTodaySeconds: task.secondsToday,
+    contributors: task.contributors.map((c) => ({
+      name: c.userName,
+      seconds: c.seconds,
+      secondsToday: c.secondsToday,
+    })),
     pushedToQiHours: card.pushedToQiHours,
     timeDoctorTaskId: task.taskId,
     timeDoctorProjectId: task.projectId,
@@ -161,13 +167,17 @@ function groupByAccount(
   const allAccounts = new Set<string>([...accountOrder, ...byAccount.keys()]);
 
   const order = new Map(accountOrder.map((a, i) => [a, i]));
-  const groups: AccountGroup[] = [...allAccounts].map((account) => ({
-    account,
-    icon: icons.get(account) ?? null,
-    totals: totals.get(account) ?? null,
-    // Within an account, show the most-tracked card first.
-    cards: (byAccount.get(account) ?? []).sort((a, b) => b.trackedSeconds - a.trackedSeconds),
-  }));
+  const groups: AccountGroup[] = [...allAccounts].map((account) => {
+    const accountCards = byAccount.get(account) ?? [];
+    return {
+      account,
+      icon: icons.get(account) ?? null,
+      totals: totals.get(account) ?? null,
+      todaySeconds: accountCards.reduce((s, c) => s + c.trackedTodaySeconds, 0),
+      // Within an account, show the most-tracked card first.
+      cards: accountCards.sort((a, b) => b.trackedSeconds - a.trackedSeconds),
+    };
+  });
 
   groups.sort((a, b) => {
     const ai = order.get(a.account) ?? Number.MAX_SAFE_INTEGER;

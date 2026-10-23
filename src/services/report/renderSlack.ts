@@ -15,6 +15,11 @@ function qiLabel(hours: number | null): string {
   return hours === null ? "N/A" : `${hours} Hours`;
 }
 
+/** " (today 1h 30m)" when the person tracked time today, else "". */
+function todaySuffix(seconds: number): string {
+  return seconds > 0 ? ` (today ${secondsToHm(seconds)})` : "";
+}
+
 /** One card rendered as a single mrkdwn section block (stacked fields). */
 function cardBlock(card: ReportCard): KnownBlock {
   const titleLink = `<${card.url}|${esc(card.title)}>`;
@@ -23,6 +28,10 @@ function cardBlock(card: ReportCard): KnownBlock {
     `*Status:* ${esc(card.status)}`,
     `*Hours Estimated:* ${estLabel(card.estimatedHours)}`,
     `*Hours Tracked:* ${secondsToHm(card.trackedSeconds)}`,
+    `*Tracked By:*`,
+    ...card.contributors.map(
+      (c) => `   • ${esc(c.name)}: ${secondsToHm(c.seconds)}${todaySuffix(c.secondsToday)}`,
+    ),
     `*Hours Pushed to QI/Done:* ${qiLabel(card.pushedToQiHours)}`,
   ].join("\n");
   return { type: "section", text: { type: "mrkdwn", text } };
@@ -66,6 +75,8 @@ export function renderSlack(report: EodReport): { blocks: KnownBlock[]; text: st
         `  ·  *Hours this Month (${cycle}): ${secondsToHm(group.totals.monthSeconds)}*` +
         `  ·  *Hours this Week: ${secondsToHm(group.totals.weekSeconds)}*`;
     }
+    // Today's total sits on its own line beneath the month/week totals.
+    headerText += `\n*Hours Today: ${secondsToHm(group.todaySeconds)}*`;
     blocks.push({ type: "section", text: { type: "mrkdwn", text: headerText } });
 
     if (group.cards.length === 0) {

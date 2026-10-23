@@ -22,12 +22,25 @@ export interface ReportCard {
   estimatedHours: number | null;
   /** Cumulative hours tracked in Time Doctor for this card's task. */
   trackedSeconds: number;
+  /** Seconds tracked on this card today. */
+  trackedTodaySeconds: number;
+  /** Who tracked time on this card (cumulative + today), most-tracked first. */
+  contributors: CardContributor[];
   /** Hours pushed to QI/Done (Notion `Executed Task Hours`). */
   pushedToQiHours: number | null;
   /** Time Doctor task id this card maps to (Notion `Time Doctor Project ID`). */
   timeDoctorTaskId: string | null;
   /** Time Doctor project (client) id (Notion `Time Doctor (Client) Project ID`). */
   timeDoctorProjectId: string | null;
+}
+
+/** One person's tracked time on a card. */
+export interface CardContributor {
+  name: string;
+  /** Seconds over the card's cumulative span. */
+  seconds: number;
+  /** Seconds tracked today. */
+  secondsToday: number;
 }
 
 /** An account's icon: a Notion logo image URL or an emoji. */
@@ -53,6 +66,8 @@ export interface AccountGroup {
   icon: AccountIcon | null;
   /** Month-cycle + weekly totals, or null if no billing cycle is configured. */
   totals: AccountTotals | null;
+  /** Seconds tracked today across all of this account's cards in the report. */
+  todaySeconds: number;
   cards: ReportCard[];
 }
 

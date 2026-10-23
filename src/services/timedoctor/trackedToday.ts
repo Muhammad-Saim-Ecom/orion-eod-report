@@ -14,6 +14,18 @@ export interface TrackedTask {
   secondsCumulative: number;
   /** Distinct user ids who tracked time on this task. */
   userIds: string[];
+  /** Per-person breakdown of the cumulative time, most-tracked first. */
+  contributors: TaskContributor[];
+}
+
+/** One person's tracked time on a task. */
+export interface TaskContributor {
+  userId: string;
+  userName: string;
+  /** Seconds over the cumulative span (adds up to the task's secondsCumulative). */
+  seconds: number;
+  /** Seconds within "today". */
+  secondsToday: number;
 }
 
 /** A minimal worklog datum, for computing per-project windowed totals. */
@@ -81,6 +93,7 @@ export async function getTrackedToday(args: {
   //    today's activity (inclusion filter) and accurate cumulative totals
   //    across all contributors — not just whoever tracked today.
   const users = await td.listUsers();
+  const userNames = new Map(users.map((u) => [u.id, u.name?.trim() || "(unknown user)"]));
   logger.debug(
     `Time Doctor: sweeping ${users.length} users from ${cumulativeFromIso} to ${todayToIso}`,
   );
@@ -93,6 +106,8 @@ export async function getTrackedToday(args: {
     string,
     { seconds: number; projectId: string; userIds: Set<string> }
   >();
+  // taskId → userId → { cumulative seconds, today seconds }
+  const byTaskUser = new Map<string, Map<string, { seconds: number; secondsToday: number }>>();
   const projectPoints: ProjectWorklogPoint[] = [];
 
   // Concurrency kept modest (4) to stay under Time Doctor's rate limit; the
@@ -124,11 +139,21 @@ export async function getTrackedToday(args: {
 
       // Today bucket (defines which tasks appear in the report).
       const startMs = new Date(e.start).getTime();
-      if (startMs >= todayStart && startMs < todayEnd) {
+      const isToday = startMs >= todayStart && startMs < todayEnd;
+      if (isToday) {
         const list = todayByTask.get(e.taskId) ?? [];
         list.push(e);
         todayByTask.set(e.taskId, list);
       }
+
+      // Per-person bucket (who tracked how much on this task).
+      const perUser = byTaskUser.get(e.taskId) ?? new Map();
+      const uid = e.userId ?? user.id;
+      const u = perUser.get(uid) ?? { seconds: 0, secondsToday: 0 };
+      u.seconds += e.time;
+      if (isToday) u.secondsToday += e.time;
+      perUser.set(uid, u);
+      byTaskUser.set(e.taskId, perUser);
     }
   });
 
@@ -156,6 +181,14 @@ export async function getTrackedToday(args: {
       secondsToday,
       secondsCumulative: cum?.seconds ?? secondsToday,
       userIds: cum ? [...cum.userIds] : [...new Set(todayEntries.map((e) => e.userId ?? ""))],
+      contributors: [...(byTaskUser.get(taskId) ?? new Map()).entries()]
+        .map(([userId, t]) => ({
+          userId,
+          userName: userNames.get(userId) ?? "(unknown user)",
+          seconds: t.seconds,
+          secondsToday: t.secondsToday,
+        }))
+        .sort((a, b) => b.seconds - a.seconds),
     });
   }
 

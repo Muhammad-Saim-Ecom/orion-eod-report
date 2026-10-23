@@ -40,6 +40,7 @@ export function renderConsole(report: EodReport): string {
         `  ·  Hours this Week: ${secondsToHm(group.totals.weekSeconds)}`;
     }
     lines.push(header);
+    lines.push(`Hours Today: ${secondsToHm(group.todaySeconds)}`);
 
     if (group.cards.length === 0) {
       lines.push("  No cards worked today.");
@@ -52,6 +53,11 @@ export function renderConsole(report: EodReport): string {
       lines.push(`  Status: ${card.status}`);
       lines.push(`  Hours Estimated: ${estLabel(card.estimatedHours)}`);
       lines.push(`  Hours Tracked: ${secondsToHm(card.trackedSeconds)}`);
+      lines.push(`  Tracked By:`);
+      for (const c of card.contributors) {
+        const today = c.secondsToday > 0 ? ` (today ${secondsToHm(c.secondsToday)})` : "";
+        lines.push(`    • ${c.name}: ${secondsToHm(c.seconds)}${today}`);
+      }
       lines.push(`  Hours Pushed to QI/Done: ${qiLabel(card.pushedToQiHours)}`);
     }
   }
