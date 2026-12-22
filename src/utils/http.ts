@@ -18,7 +18,7 @@ function sleep(ms: number): Promise<void> {
  * fetch wrapper with JSON handling and exponential-backoff retry on transient
  * errors (HTTP 429 / 5xx / network). Throws on non-OK responses after retries.
  *
- * Used by the Time Doctor client; the Slack and Notion SDKs do their own HTTP.
+ * Used by the Time Doctor and Forge clients; the Slack SDK does its own HTTP.
  */
 export async function requestJson<T>(url: string, opts: RequestOptions = {}): Promise<T> {
   const retries = opts.retries ?? DEFAULT_RETRIES;

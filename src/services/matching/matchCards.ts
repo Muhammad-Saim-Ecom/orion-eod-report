@@ -1,72 +1,70 @@
 import type { TrackedTask } from "../timedoctor/trackedToday.js";
-import type { NotionCard } from "../notion/cards.js";
+import type { ForgeProject } from "../../integrations/forge/client.js";
 import { logger } from "../../utils/logger.js";
 
-/** A tracked task successfully paired with its Notion card. */
+/** A Forge project with the task(s) tracked on it today. */
 export interface MatchedCard {
-  task: TrackedTask;
-  card: NotionCard;
-  /** How the match was made — for diagnostics. */
-  via: "id" | "name";
+  project: ForgeProject;
+  tasks: TrackedTask[];
 }
 
 export interface MatchResult {
   matched: MatchedCard[];
-  /** Tracked tasks with no Notion card (omitted from the report per spec). */
+  /** Tracked tasks with no Forge project (omitted from the report per spec). */
   unmatchedTasks: TrackedTask[];
 }
 
-/** Normalise a title/name for comparison (trim, collapse whitespace, lowercase). */
-function norm(s: string): string {
-  return s.trim().replace(/\s+/g, " ").toLowerCase();
+/** Every Time Doctor task id Forge must be asked about to match these tasks. */
+export function idsToLookUp(tasks: TrackedTask[]): string[] {
+  return tasks.flatMap((t) => [t.taskId, ...t.siblingTaskIds]);
 }
 
 /**
- * Join the tasks tracked today (Time Doctor) with Master Tracker cards (Notion).
+ * Join the tasks tracked today (Time Doctor) with Forge projects.
  *
- * Primary key: Notion card `Time Doctor Project ID` === worklog `taskId`.
- * Fallback:    Notion card title === Time Doctor task name (handles the
- *              duplicate-task case where Notion links an empty stub but time
- *              was logged against an identically-named sibling task).
+ * Primary key: the Time Doctor task id Forge ties to the project.
+ * Fallback:    a same-named task in the same account is tied to a project
+ *              (time was logged on a duplicate of the linked task). Used only
+ *              when all such duplicates point to one project.
  *
- * Tasks with no matching card are returned separately (the report omits them).
+ * Tasks that land on the same project become one card.
  */
-export function matchCards(tasks: TrackedTask[], cards: NotionCard[]): MatchResult {
-  const byTdId = new Map<string, NotionCard>();
-  const byName = new Map<string, NotionCard>();
-  for (const card of cards) {
-    if (card.timeDoctorTaskId) byTdId.set(card.timeDoctorTaskId, card);
-    byName.set(norm(card.title), card);
-  }
-
-  const matched: MatchedCard[] = [];
+export function matchCards(tasks: TrackedTask[], projects: ForgeProject[]): MatchResult {
+  const byTaskId = new Map(projects.map((p) => [p.taskId, p]));
+  const cards = new Map<string, MatchedCard>();
   const unmatchedTasks: TrackedTask[] = [];
+  let bySibling = 0;
 
   for (const task of tasks) {
-    const byId = byTdId.get(task.taskId);
-    if (byId) {
-      matched.push({ task, card: byId, via: "id" });
+    let project = byTaskId.get(task.taskId);
+    if (!project) {
+      const candidates = task.siblingTaskIds
+        .map((id) => byTaskId.get(id))
+        .filter((p): p is ForgeProject => !!p);
+      if (new Set(candidates.map((p) => p.projectId)).size === 1) {
+        project = candidates[0];
+        bySibling++;
+      }
+    }
+    if (!project) {
+      unmatchedTasks.push(task);
       continue;
     }
-    const byNm = byName.get(norm(task.taskName));
-    if (byNm) {
-      matched.push({ task, card: byNm, via: "name" });
-      continue;
-    }
-    unmatchedTasks.push(task);
+    const card = cards.get(project.projectId) ?? { project, tasks: [] };
+    card.tasks.push(task);
+    cards.set(project.projectId, card);
   }
 
   logger.info(
-    `Matching: ${matched.length} matched ` +
-      `(${matched.filter((m) => m.via === "id").length} by id, ` +
-      `${matched.filter((m) => m.via === "name").length} by name), ` +
-      `${unmatchedTasks.length} unmatched (omitted)`,
+    `Matching: ${tasks.length - unmatchedTasks.length} of ${tasks.length} tasks matched to ` +
+      `${cards.size} Forge projects (${bySibling} via a same-named task)`,
   );
   if (unmatchedTasks.length > 0) {
-    logger.debug(
-      `Unmatched tasks: ${unmatchedTasks.map((t) => `${t.taskName} (${t.taskId})`).join("; ")}`,
+    logger.warn(
+      `Not in Forge, left out of the report: ` +
+        unmatchedTasks.map((t) => `${t.projectName} / ${t.taskName} (${t.taskId})`).join("; "),
     );
   }
 
-  return { matched, unmatchedTasks };
+  return { matched: [...cards.values()], unmatchedTasks };
 }

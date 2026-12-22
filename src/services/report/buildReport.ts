@@ -7,28 +7,27 @@ import {
   billingCycleWindow,
   currentWeekWindow,
 } from "../../utils/time.js";
-import { NotionClient } from "../../integrations/notion/client.js";
+import { ForgeClient, type ForgeProject } from "../../integrations/forge/client.js";
 import { TimeDoctorClient } from "../../integrations/timedoctor/client.js";
 import {
   getTrackedToday,
   sumProjectInWindow,
   type ProjectWorklogPoint,
+  type TrackedTask,
 } from "../timedoctor/trackedToday.js";
-import { getCardsForAccounts, sumSubcardDurations } from "../notion/cards.js";
-import { matchCards } from "../matching/matchCards.js";
-import { mapWithConcurrency } from "../../utils/concurrency.js";
+import { idsToLookUp, matchCards, type MatchedCard } from "../matching/matchCards.js";
 import type {
   EodReport,
   ReportCard,
   AccountGroup,
-  AccountIcon,
   AccountTotals,
+  CardContributor,
 } from "../../domain/types.js";
 
 /**
  * Orchestrates the full data pipeline and produces the assembled report:
- *   Time Doctor (tracked today + cumulative) → Notion (card details) →
- *   match by Time Doctor id/name → merge → group by account.
+ *   Time Doctor (tracked today + cumulative) → Forge (the project each
+ *   task is) → match by Time Doctor task id → merge → group by account.
  */
 export async function buildReport(): Promise<EodReport> {
   const cfg = getConfig();
@@ -41,7 +40,7 @@ export async function buildReport(): Promise<EodReport> {
     password: cfg.TD_PASSWORD,
     companyId: cfg.TD_COMPANY_ID,
   });
-  const notion = new NotionClient(cfg.NOTION_TOKEN, cfg.NOTION_MASTER_TRACKER_DB_ID);
+  const forge = new ForgeClient(cfg.FORGE_URL, cfg.FORGE_TOKEN);
 
   // 1. Time Doctor: tasks tracked today on the target accounts, with cumulative.
   const tracked = await getTrackedToday({
@@ -56,41 +55,12 @@ export async function buildReport(): Promise<EodReport> {
     logger.info("No tracked work today on the target accounts (showing all accounts as empty).");
   }
 
-  // 2. Notion: cards for the target accounts.
-  const clientsDbId = await notion.getClientsDatabaseId();
-  const { cards, icons } = await getCardsForAccounts({
-    notion,
-    clientsDbId,
-    accountNames: cfg.REPORT_ACCOUNTS,
-  });
+  // 2. Forge: the project each tracked task is.
+  const projects = await forge.projectsForTasks(idsToLookUp(tracked.tasks));
 
   // 3. Match and merge.
-  const { matched } = matchCards(tracked.tasks, cards);
-
-  // Hours Estimated = sum of each matched card's subcard Durations. Computed
-  // only for matched cards (a handful), in parallel.
-  const estimates = await mapWithConcurrency(matched, 6, ({ card }) =>
-    sumSubcardDurations(notion, card.subcardIds),
-  );
-
-  const reportCards: ReportCard[] = matched.map(({ task, card }, i) => ({
-    id: card.id,
-    title: card.title,
-    url: card.url,
-    account: card.account,
-    status: card.status ?? "—",
-    estimatedHours: estimates[i] ?? null,
-    trackedSeconds: task.secondsCumulative,
-    trackedTodaySeconds: task.secondsToday,
-    contributors: task.contributors.map((c) => ({
-      name: c.userName,
-      seconds: c.seconds,
-      secondsToday: c.secondsToday,
-    })),
-    pushedToQiHours: card.pushedToQiHours,
-    timeDoctorTaskId: task.taskId,
-    timeDoctorProjectId: task.projectId,
-  }));
+  const { matched } = matchCards(tracked.tasks, projects);
+  const reportCards = matched.map(toReportCard);
 
   // 4. Per-account month-cycle + weekly totals (from the worklog already swept).
   const totals = computeAccountTotals(
@@ -101,8 +71,46 @@ export async function buildReport(): Promise<EodReport> {
   );
 
   // 5. Group by account, preserving the configured account order.
-  const groups = groupByAccount(reportCards, cfg.REPORT_ACCOUNTS, icons, totals);
+  const groups = groupByAccount(reportCards, cfg.REPORT_ACCOUNTS, totals);
   return { dateLabel, localDate: win.localDate, groups, fyiUserIds: cfg.REPORT_FYI_USER_IDS };
+}
+
+/** Forge's status, plus the hold beside it when there is one. */
+function statusLabel(p: ForgeProject): string {
+  return p.holdLabel ? `${p.statusLabel} · ${p.holdLabel}` : p.statusLabel;
+}
+
+/** Minutes → hours with at most 2 decimals; missing stays null (never 0). */
+function toHours(minutes: number | null): number | null {
+  return minutes === null ? null : Math.round((minutes / 60) * 100) / 100;
+}
+
+function toReportCard({ project, tasks }: MatchedCard): ReportCard {
+  return {
+    id: project.projectId,
+    title: project.title,
+    url: project.url,
+    // The Time Doctor project is the account, so names always match REPORT_ACCOUNTS.
+    account: tasks[0]?.projectName ?? project.clientName,
+    status: statusLabel(project),
+    estimatedHours: toHours(project.estimateMinutes),
+    trackedSeconds: tasks.reduce((s, t) => s + t.secondsCumulative, 0),
+    trackedTodaySeconds: tasks.reduce((s, t) => s + t.secondsToday, 0),
+    contributors: mergeContributors(tasks),
+    pushedToQiHours: toHours(project.qiDoneMinutes),
+  };
+}
+
+/** One line per person across all of a card's tasks, most-tracked first. */
+function mergeContributors(tasks: TrackedTask[]): CardContributor[] {
+  const byUser = new Map<string, CardContributor>();
+  for (const c of tasks.flatMap((t) => t.contributors)) {
+    const sum = byUser.get(c.userId) ?? { name: c.userName, seconds: 0, secondsToday: 0 };
+    sum.seconds += c.seconds;
+    sum.secondsToday += c.secondsToday;
+    byUser.set(c.userId, sum);
+  }
+  return [...byUser.values()].sort((a, b) => b.seconds - a.seconds);
 }
 
 /**
@@ -151,7 +159,6 @@ function computeAccountTotals(
 function groupByAccount(
   cards: ReportCard[],
   accountOrder: string[],
-  icons: Map<string, AccountIcon>,
   totals: Map<string, AccountTotals>,
 ): AccountGroup[] {
   const byAccount = new Map<string, ReportCard[]>();
@@ -171,7 +178,6 @@ function groupByAccount(
     const accountCards = byAccount.get(account) ?? [];
     return {
       account,
-      icon: icons.get(account) ?? null,
       totals: totals.get(account) ?? null,
       todaySeconds: accountCards.reduce((s, c) => s + c.trackedTodaySeconds, 0),
       // Within an account, show the most-tracked card first.

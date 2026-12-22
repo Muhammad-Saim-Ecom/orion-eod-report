@@ -1,37 +1,32 @@
 /**
  * API-agnostic core types for the report.
  *
- * Integrations (Notion, Time Doctor, Slack) map their own shapes INTO these.
+ * Integrations (Forge, Time Doctor, Slack) map their own shapes INTO these.
  * The reporting/aggregation logic only ever touches these types, so a change
  * in any external API surface is isolated to that integration's mapper.
  */
 
-/** A single card/project as it will appear in the report. */
+/** A single card (Forge project) as it will appear in the report. */
 export interface ReportCard {
-  /** Notion page id. */
+  /** Forge project id. */
   id: string;
-  /** Card title (Notion `Name`). */
   title: string;
-  /** Public Notion URL for the card hyperlink. */
+  /** Link to the project in Forge. */
   url: string;
-  /** Account / client name (resolved from Notion `Client` relation). */
+  /** Account / client name (= Time Doctor project name). */
   account: string;
-  /** Raw status string from Notion (may already contain an emoji). */
+  /** Status label (may already contain an emoji). */
   status: string;
-  /** Estimated hours = Projected Dev Hours + Buffer Hours. */
+  /** Sum of the project's task estimates, or null when Forge gives none. */
   estimatedHours: number | null;
-  /** Cumulative hours tracked in Time Doctor for this card's task. */
+  /** Cumulative seconds tracked in Time Doctor. */
   trackedSeconds: number;
   /** Seconds tracked on this card today. */
   trackedTodaySeconds: number;
   /** Who tracked time on this card (cumulative + today), most-tracked first. */
   contributors: CardContributor[];
-  /** Hours pushed to QI/Done (Notion `Executed Task Hours`). */
+  /** Estimated hours of the tasks in QI or Done, or null when Forge gives none. */
   pushedToQiHours: number | null;
-  /** Time Doctor task id this card maps to (Notion `Time Doctor Project ID`). */
-  timeDoctorTaskId: string | null;
-  /** Time Doctor project (client) id (Notion `Time Doctor (Client) Project ID`). */
-  timeDoctorProjectId: string | null;
 }
 
 /** One person's tracked time on a card. */
@@ -41,12 +36,6 @@ export interface CardContributor {
   seconds: number;
   /** Seconds tracked today. */
   secondsToday: number;
-}
-
-/** An account's icon: a Notion logo image URL or an emoji. */
-export interface AccountIcon {
-  kind: "image" | "emoji";
-  value: string;
 }
 
 /** Per-account tracked-hour totals (null when the account has no defined cycle). */
@@ -62,8 +51,6 @@ export interface AccountTotals {
 /** Cards grouped under one account, as rendered in the report. */
 export interface AccountGroup {
   account: string;
-  /** Client icon (Notion page icon), or null to fall back to a default emoji. */
-  icon: AccountIcon | null;
   /** Month-cycle + weekly totals, or null if no billing cycle is configured. */
   totals: AccountTotals | null;
   /** Seconds tracked today across all of this account's cards in the report. */

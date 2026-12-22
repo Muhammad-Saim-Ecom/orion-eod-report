@@ -1,16 +1,15 @@
 import { getConfig } from "./config/env.js";
 import { logger } from "./utils/logger.js";
 import { runDailyReport } from "./scheduler/runDailyReport.js";
-import { NotionClient } from "./integrations/notion/client.js";
+import { ForgeClient } from "./integrations/forge/client.js";
 import { SlackClient } from "./integrations/slack/client.js";
 import { TimeDoctorClient } from "./integrations/timedoctor/client.js";
 import { getTrackedToday } from "./services/timedoctor/trackedToday.js";
-import { getCardsForAccounts } from "./services/notion/cards.js";
 import { dayWindow, daysAgoIso, secondsToHm } from "./utils/time.js";
 
 /**
  * CLI entrypoint.
- *   connftest          verify connectivity to Slack, Notion, and Time Doctor
+ *   connftest          verify connectivity to Slack, Forge, and Time Doctor
  *   report [--dry-run] run the daily report (dry-run prints instead of posting)
  */
 async function main(): Promise<void> {
@@ -22,9 +21,6 @@ async function main(): Promise<void> {
       break;
     case "td:today":
       await timeDoctorTodayDebug();
-      break;
-    case "notion:cards":
-      await notionCardsDebug();
       break;
     case "cleanup":
       await cleanupOwnMessages(rest);
@@ -40,7 +36,7 @@ async function main(): Promise<void> {
       break;
     default:
       logger.info(
-        "Usage: <connftest | td:today | notion:cards | report [--dry-run] [--force] | cleanup [N] | cleanup:last>",
+        "Usage: <connftest | td:today | report [--dry-run] [--force] | cleanup [N] | cleanup:last>",
       );
       process.exitCode = 1;
   }
@@ -88,37 +84,6 @@ async function runReportCommand(opts: { dryRun: boolean; force: boolean }): Prom
       }
     }
     throw err; // re-throw so the CI job is marked failed
-  }
-}
-
-/** Phase 3 debug: print the Master Tracker cards for the target accounts. */
-async function notionCardsDebug(): Promise<void> {
-  const cfg = getConfig();
-  const notion = new NotionClient(cfg.NOTION_TOKEN, cfg.NOTION_MASTER_TRACKER_DB_ID);
-  const clientsDbId = await notion.getClientsDatabaseId();
-  logger.info(`Notion: Clients DB ${clientsDbId}; fetching cards for ${cfg.REPORT_ACCOUNTS.join(", ")}`);
-
-  const { cards } = await getCardsForAccounts({
-    notion,
-    clientsDbId,
-    accountNames: cfg.REPORT_ACCOUNTS,
-  });
-
-  const byAccount = new Map<string, typeof cards>();
-  for (const c of cards) {
-    const list = byAccount.get(c.account) ?? [];
-    list.push(c);
-    byAccount.set(c.account, list);
-  }
-  for (const [account, list] of byAccount) {
-    logger.info(`\n  ${account} (${list.length} cards)`);
-    for (const c of list.slice(0, 8)) {
-      logger.info(
-        `    • ${c.title} — status=${c.status ?? "—"}, est=${c.estimatedHours ?? "N/A"}h, ` +
-          `qi=${c.pushedToQiHours ?? "N/A"}h, tdTask=${c.timeDoctorTaskId ?? "—"}, start=${c.actualStartDate ?? "—"}`,
-      );
-    }
-    if (list.length > 8) logger.info(`    … and ${list.length - 8} more`);
   }
 }
 
@@ -181,15 +146,13 @@ async function connectivityTest(): Promise<void> {
     logger.error("❌ Slack failed", String(err));
   }
 
-  // Notion
+  // Forge
   try {
-    const notion = new NotionClient(cfg.NOTION_TOKEN, cfg.NOTION_MASTER_TRACKER_DB_ID);
-    const workspace = await notion.whoami();
-    const meta = await notion.getMasterTrackerMeta();
-    logger.info(`✅ Notion: workspace "${workspace}", database "${meta.title}" reachable`);
+    await new ForgeClient(cfg.FORGE_URL, cfg.FORGE_TOKEN).check();
+    logger.info(`✅ Forge: token accepted by ${cfg.FORGE_URL}`);
   } catch (err) {
     ok = false;
-    logger.error("❌ Notion failed", String(err));
+    logger.error("❌ Forge failed", String(err));
   }
 
   // Time Doctor
