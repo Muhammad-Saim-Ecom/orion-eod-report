@@ -66,9 +66,8 @@ export function renderSlack(report: EodReport): { blocks: KnownBlock[]; text: st
 
     // Account header: one bold/black section line with name + month/week totals.
     // (Slack can't right-align or float text, so totals sit inline after the
-    // name; an emoji prefix uses the account's Notion emoji icon, else 🏢.)
-    const emoji = group.icon?.kind === "emoji" ? group.icon.value : "🏢";
-    let headerText = `${emoji}  *${esc(group.account)}*`;
+    // name.)
+    let headerText = `🏢  *${esc(group.account)}*`;
     if (group.totals) {
       const cycle = cycleRangeLabel(group.totals.cycleStartDay);
       headerText +=

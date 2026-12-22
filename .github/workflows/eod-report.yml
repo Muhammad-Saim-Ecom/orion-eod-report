@@ -45,8 +45,7 @@ jobs:
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_CHANNEL_ID: ${{ secrets.SLACK_CHANNEL_ID }}
-          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
-          NOTION_MASTER_TRACKER_DB_ID: ${{ secrets.NOTION_MASTER_TRACKER_DB_ID }}
+          FORGE_TOKEN: ${{ secrets.FORGE_TOKEN }}
           # Preferred: long-lived token (no account password stored).
           TD_TOKEN: ${{ secrets.TD_TOKEN }}
           TD_COMPANY_ID: ${{ secrets.TD_COMPANY_ID }}

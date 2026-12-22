@@ -6,6 +6,8 @@ import { mapWithConcurrency } from "../../utils/concurrency.js";
 export interface TrackedTask {
   taskId: string;
   taskName: string;
+  /** Other tasks with the same name in the same project (duplicates of this one). */
+  siblingTaskIds: string[];
   projectId: string;
   projectName: string;
   /** Seconds tracked within "today". */
@@ -165,7 +167,16 @@ export async function getTrackedToday(args: {
   // Resolve task names for the tracked tasks.
   const allTasks = await td.listTasks();
   const taskNames = new Map<string, string>();
-  for (const t of allTasks) taskNames.set(t.id, t.name?.trim() ?? "");
+  const idsByName = new Map<string, string[]>();
+  const nameKey = (projectId: string, name: string) =>
+    `${projectId}|${name.trim().replace(/\s+/g, " ").toLowerCase()}`;
+  for (const t of allTasks) {
+    const name = t.name?.trim() ?? "";
+    taskNames.set(t.id, name);
+    if (!name || !t.project?.id) continue;
+    const key = nameKey(t.project.id, name);
+    idsByName.set(key, [...(idsByName.get(key) ?? []), t.id]);
+  }
 
   // Build results from tasks that had time TODAY.
   const tasks: TrackedTask[] = [];
@@ -173,9 +184,13 @@ export async function getTrackedToday(args: {
     const secondsToday = todayEntries.reduce((s, e) => s + e.time, 0);
     const cum = cumulativeByTask.get(taskId);
     const projectId = todayEntries[0]?.projectId ?? cum?.projectId ?? "";
+    const taskName = taskNames.get(taskId);
     tasks.push({
       taskId,
-      taskName: taskNames.get(taskId) ?? "(unknown task)",
+      taskName: taskName ?? "(unknown task)",
+      siblingTaskIds: taskName
+        ? (idsByName.get(nameKey(projectId, taskName)) ?? []).filter((id) => id !== taskId)
+        : [],
       projectId,
       projectName: projectNames.get(projectId) ?? "(unknown project)",
       secondsToday,

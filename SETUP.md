@@ -70,8 +70,7 @@ secret**. Add each:
 | ----------------------------- | --------------------------------------- |
 | `SLACK_BOT_TOKEN`             | your `xoxb-…` token                      |
 | `SLACK_CHANNEL_ID`            | `C0BDG9DACKY` (test) — switch to `C0BD7CKMR7U` (production) when ready |
-| `NOTION_TOKEN`                | your `ntn_…` token                       |
-| `NOTION_MASTER_TRACKER_DB_ID` | `d658b48d-084f-4ed9-90ab-995e0f293846`  |
+| `FORGE_TOKEN`                 | the read-only "EOD Reports" token from Forge |
 | `TD_TOKEN`                    | your long-lived Time Doctor token       |
 | `TD_COMPANY_ID`               | `Y2Uuqv49XA0GADkC`                       |
 | `ALERT_SLACK_USER_ID`         | `U08BF07JRB5`                            |

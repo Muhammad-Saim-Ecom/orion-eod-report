@@ -21,9 +21,11 @@ const envSchema = z
     SLACK_BOT_TOKEN: z.string().min(1, "SLACK_BOT_TOKEN is required").startsWith("xoxb-"),
     SLACK_CHANNEL_ID: z.string().min(1, "SLACK_CHANNEL_ID is required"),
 
-    // Notion
-    NOTION_TOKEN: z.string().min(1, "NOTION_TOKEN is required"),
-    NOTION_MASTER_TRACKER_DB_ID: z.string().min(1, "NOTION_MASTER_TRACKER_DB_ID is required"),
+    // Forge (read-only)
+    FORGE_URL: emptyToUndefined(z.string().url().default("https://forge.ecomexperts.io")),
+    FORGE_TOKEN: z
+      .string({ required_error: "FORGE_TOKEN is required" })
+      .min(1, "FORGE_TOKEN is required"),
 
     // Time Doctor — either a pre-obtained token OR email+password must be present.
     // Empty strings in .env are treated as "not set".

@@ -1,6 +1,6 @@
 # Orion EOD Report
 
-Automated **End-of-Day** report posted to Slack every day at **5:00 PM ET**, combining data from **Time Doctor**, **Notion**, and **Slack**.
+Automated **End-of-Day** report posted to Slack every day at **5:00 PM ET**, combining data from **Time Doctor**, **Forge**, and **Slack**.
 
 For each account/client, the report lists the cards worked on today with status, estimated hours, hours tracked, and hours pushed to QI/Done.
 
@@ -13,7 +13,7 @@ src/
 ├── domain/       API-agnostic core types (ReportCard, AccountGroup, EodReport)
 ├── integrations/ dumb data-fetchers — one per external system
 │   ├── slack/        post-only WebClient wrapper
-│   ├── notion/       Master Tracker reader
+│   ├── forge/        which Forge project each Time Doctor task is
 │   └── timedoctor/   login + projects/tasks/worklog
 ├── services/     (Phase 4+) matching + aggregation business logic
 ├── scheduler/    runDailyReport() — single deploy-agnostic entrypoint
@@ -29,16 +29,21 @@ A card appears in the report only if its **Time Doctor task** had tracked time t
 
 | Report field            | Source                                                        |
 | ----------------------- | ------------------------------------------------------------- |
-| Account (group)         | Notion `Client` relation (= Time Doctor Project)              |
-| Card title + link       | Notion `Name` + page URL                                      |
-| Status                  | Notion `Status`                                               |
-| Hours Estimated         | Notion `Projected Dev Hours` + `Buffer Hours`                 |
+| Account (group)         | Time Doctor project                                           |
+| Card title + link       | Forge project title + URL                                     |
+| Status                  | Forge status, plus its hold (e.g. Need Support)               |
+| Hours Estimated         | Forge project page "Estimate" (sum of its task estimates)     |
 | Hours Tracked           | Time Doctor worklog for the card's task                       |
-| Hours Pushed to QI/Done | Notion `Executed Task Hours`                                  |
+| Hours Pushed to QI/Done | Forge estimates of the tasks in QI or Done                    |
 
-The Notion↔Time Doctor join is an ID lookup: each Master Tracker card stores a
-`Time Doctor Project ID` (the TD **task**) and `Time Doctor (Client) Project ID`
-(the TD **project** = account).
+The Forge↔Time Doctor join is an ID lookup:
+`GET /api/eod-reports/projects?ids=<Time Doctor task ids>`. If a task isn't tied
+to a Forge project but a same-named task in the same account is, that project is
+used. Tasks with no Forge project are left out and named in a log warning.
+
+**`FORGE_TOKEN`:** the read-only "EOD Reports" token. A Forge admin makes it under
+Settings → Connections → Apps that read Forge. All teams' EOD report apps share it,
+and a new one ends the old one at once, so warn the other teams before replacing it.
 
 ## Setup
 
@@ -52,7 +57,7 @@ See `.env.example` for every required variable.
 ## Usage
 
 ```bash
-npm run connftest    # verify Slack + Notion + Time Doctor connectivity
+npm run connftest    # verify Slack + Forge + Time Doctor connectivity
 npm run report:dry   # run the report, printing to console (no Slack post)
 npm run report:now   # post to Slack immediately (ignores the weekday / 5 PM guard)
 npm run report       # scheduler behaviour: only posts Mon–Fri at 5 PM ET
@@ -94,8 +99,8 @@ Runs as a scheduled batch job (no always-on server) via **GitHub Actions**
 
 Add these in the repo (Settings → Secrets and variables → Actions):
 
-**Secrets:** `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`, `NOTION_TOKEN`,
-`NOTION_MASTER_TRACKER_DB_ID`, `TD_TOKEN`, `TD_COMPANY_ID`,
+**Secrets:** `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`, `FORGE_TOKEN`,
+`TD_TOKEN`, `TD_COMPANY_ID`,
 `ALERT_SLACK_USER_ID`.
 
 > **Time Doctor auth:** prefer the long-lived `TD_TOKEN` so your account
